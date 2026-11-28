@@ -1,7 +1,10 @@
 # AirBreda Architecture Design Document
 
-System Design & Cloud Platforms (Elective) · Breda University of Applied Sciences · retake, November 2026
-**Live system:** <http://63.35.123.34:8000> · **Findings:** <http://63.35.123.34:8000/findings> · **Repository:** <https://github.com/RakshithaAshok241195/airbreda_project>
+System Design & Cloud Platforms (Elective) 
+BUas Elective
+**Live system:** <http://63.35.123.34:8000>   
+**Findings:** <http://63.35.123.34:8000/findings>   
+**Repository:** <https://github.com/RakshithaAshok241195/airbreda_project>
 
 ## 1. Introduction
 
