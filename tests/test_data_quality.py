@@ -55,6 +55,17 @@ def test_two_identical_hours_are_not_stale():
     assert [row[4] for row in writer.rows] == [False, False, False]
 
 
+def test_queue_disabled_still_writes_db_and_never_publishes(monkeypatch):
+    """QUEUE_ENABLED=0 (the EC2 VM has no broker): DB write happens, publish is skipped."""
+    monkeypatch.setenv("QUEUE_ENABLED", "0")
+    writer = FakeWriter()
+    published = []
+    AirIngestor(write=writer, publish_fn=lambda m: published.extend(m) or len(m)).process(
+        _hourly([10.0, 12.0]))
+    assert len(writer.rows) == 2
+    assert published == []
+
+
 def test_ndw_speed_minus_one_is_not_written_and_increments_ndw_bad_data_count():
     """Required: NDW speed=-1 is not written to sensor_readings and is counted."""
     state = HealthState("NDW")   # = ndw_bad_data_count

@@ -198,6 +198,11 @@ class AirIngestor:
             log_event(logging.ERROR, "db_write_failed", source=SOURCE, error=str(exc))
 
         # 2. Queue second, independently: a broker outage must not stop the DB write.
+        #    QUEUE_ENABLED=0 switches it off on hosts without a broker (the EC2 VM).
+        if os.environ.get("QUEUE_ENABLED", "1") == "0":
+            log_event(logging.INFO, "queue_skipped", source=SOURCE,
+                      reason="QUEUE_ENABLED=0 (no broker on this host)")
+            return
         new = [r for r in df.itertuples(index=False) if utc_iso(r.timestamp) not in self._published]
         try:
             count = self.publish([to_message(r) for r in new])

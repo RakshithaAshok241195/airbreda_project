@@ -207,6 +207,11 @@ class TrafficIngestor:
         except (psycopg2.Error, KeyError) as exc:
             log_event(logging.ERROR, "db_write_failed", source=SOURCE, error=str(exc))
 
+        # Queue last, independently. QUEUE_ENABLED=0 switches it off on hosts without a broker (the EC2 VM).
+        if os.environ.get("QUEUE_ENABLED", "1") == "0":
+            log_event(logging.INFO, "queue_skipped", source=SOURCE,
+                      reason="QUEUE_ENABLED=0 (no broker on this host)")
+            return
         try:
             count = self.publish(all_messages)
             log_event(logging.INFO, "queue_publish", source=SOURCE, queue="readings", count=count)
