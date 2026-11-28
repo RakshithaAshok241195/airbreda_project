@@ -1,7 +1,7 @@
 # AirBreda Architecture Design Document
 
 System Design & Cloud Platforms (Elective) 
-BUas Elective
+BUas Elective  
 **Live system:** <http://63.35.123.34:8000>   
 **Findings:** <http://63.35.123.34:8000/findings>   
 **Repository:** <https://github.com/RakshithaAshok241195/airbreda_project>
@@ -111,22 +111,23 @@ In AirBreda: the primary key `(station_id, timestamp, component)` with `INSERT �
 ### ADR-002 · Messaging architecture (Day 2)
 
 There are two producers, and in future several consumers (database, prediction, alerting). Each NO₂ call overlaps the previous one, and each source has its own kind of bad data.
-
 I used a Redis list as a local broker and write to the database first, then the queue, so a broker failure loses nothing. In production I would use an SNS topic fanning out to SQS, because every consumer needs every reading. NO₂ nulls and stale values are flagged and kept, because a gap hides a problem; NDW −1 values are left out, because they are not measurements.
 
 Delivery is at-least-once, so consumers must be idempotent. Next time I would store −1 as NULL with a flag instead of dropping it.
 
 based on the Shopify modular-monolith case read through (keep services small and few), the AWS and Azure event-driven architecture articles (producer to brokers to consumers; a queue gives each message to one consumer, a topic to all), and Jay Kreps' *Questioning the Lambda Architecture* (Kappa keeps one code path). *In AirBreda:* two small services in one repo, Docker Compose with Redis and JSON messages through `RPUSH`. The queue received 57 messages, and after a six-hour pause the air job inserted the 6 missed hours and skipped 44.
 
+---
+
 ### ADR-003 · Resilience strategy (Day 2)
 
 AirBreda is advisory; nobody's safety depends on it. NO₂ backfills itself, NDW hours are lost forever, and a whole region can fail, as us-east-1 did in 2021.
-
 My SLO is 99.5 % of `/site/{id}` requests per month succeeding with data under 2 hours old, which gives 216 minutes of error budget. My DR target is Warm Standby (RTO ~15 min, RPO ~1 h, about €23 per month); Active-Active would cost €25–30 per month more for availability nobody needs.
 
 A 5-hour outage would use 139 % of one month's budget but 11.4 % of the year's. Today the system is effectively Backup & Restore, with one day of RDS backups; the standby is the target, not built.
-
 In AirBreda a self-healing 50-hour window, restart policies, and freshness checks in `/health`. The VM collected 67 of 67 hours, and a reboot test brought everything back.
+
+---
 
 ### ADR-004 · Compute strategy (Day 3)
 
@@ -138,15 +139,18 @@ It is the cheapest fit, but a single point of failure with manual deployment. Wh
 
 I applied IBM's IaaS / PaaS / SaaS video (on a VM I own the operating system, runtime and memory), the FinOps Foundation principle "profile first, right-size, then commit", the Zalando migration case (moving to the cloud is an architectural decision), and the Day 3 DataLab (an IAM role instead of copied credentials, cron with absolute paths). *In AirBreda:* an IAM role, `.env` with `chmod 600`, `RUN_ONCE=1`, log files and 2 GB of swap. `dmesg` showed the kill; with swap the job runs in about 60 seconds.
 
+---
+
 ### ADR-005 · Compute and deployment strategy (Day 4, extends ADR-004)
 
 The dashboard must always answer on port 8000, next to the hourly jobs, with almost no load.
-
 Created a third container on the same VM with `--restart unless-stopped`, built from the same Dockerfile I test locally. This extends ADR-004: I only added the long-running service, a narrowed IAM role (Put and Get on my bucket only) and an Elastic IP. Ten corridors, an SLO above 99.5 % or several people deploying would change my mind.
 
 There is no extra cost and it survives reboots, but it is still one VM with manual deploys, and every retrain is a rebuild.
 
 On the Day 4 lab (test with Compose locally so a broken container costs a laptop rebuild, not a failed deploy; tighten the VM's permissions once you know what the code needs) and AWS Well-Architected security guidance on least privilege. *In AirBreda:* local tests caught a 10.3 s `/health` (0.67 s after parallel reads), a cache stampede and mixed log formats; the VM caught memory and the IAM role. Listing the bucket from the VM returns AccessDenied.
+
+---
 
 ### ADR-006 · ML serving architecture (Day 4)
 
@@ -195,13 +199,13 @@ An offline experiment (`src/weather_experiment.py`) uses the same 71 hours and t
 
 ## 5. Trade-offs
 
-- **Storage:** I considered DynamoDB, object storage alone and a relational database. AirBreda produces about 96,000 rows per corridor per year, and its workloads are an indexed lookup (the latest reading) and a join (NO₂ with traffic per hour), so I chose RDS PostgreSQL for parsed readings and S3 for raw traffic files. The primary key made every write idempotent, which I verified when a repeated import created no duplicates. I gave up schemaless flexibility and effortless horizontal scaling, which I do not need even at ten stations over five years: an estimated 4.8 million rows, or about 0.5 GB.
+- **Storage:** I considered DynamoDB, object storage alone and a relational database. AirBreda produces about 96,000 rows per corridor per year, and its workloads are an indexed lookup (the latest reading) and a join (NO₂ with traffic per hour), so I chose RDS PostgreSQL for parsed readings and S3 for raw traffic files. The primary key made every write idempotent, which I verified when a repeated import created no duplicates. 
 
-- **Compute:** I considered a VM with cron, long-running Compose services on a VM, ECS on Fargate and Lambda. Because the ingestion jobs run for about one minute per hour, I chose one burstable `t3.micro` (about €7 per month for the instance) with one-shot containers, and added the dashboard as a third container rather than as a managed service, which would have cost an estimated €15–30 per month more. I gave up managed health-based replacement and scaling: the VM is a single point of failure that I operate myself, a cost that became visible when the NDW parse was killed for memory.
+- **Compute:** I considered a VM with cron, long-running Compose services on a VM, ECS on Fargate and Lambda. Because the ingestion jobs run for about one minute per hour, I chose one burstable `t3.micro` (about €7 per month for the instance) with one-shot containers, and added the dashboard as a third container rather than as a managed service, which would have cost an estimated €15–30 per month more.
 
-- **Messaging:** I considered direct database writes, a Redis list, Redis Streams and a managed topic. I implemented a Redis list with the database written first, so that a broker failure cannot lose data, and left it out of the deployed system because no component consumes the messages; in production, an SNS topic fanning out to SQS queues would serve several consumers. I gave up the decoupling a broker provides for future consumers, and accepted at-least-once rather than exactly-once delivery, so consumers must be idempotent.
+- **Messaging:** I considered direct database writes, a Redis list, Redis Streams and a managed topic. I implemented a Redis list with the database written first, so that a broker failure cannot lose data, and left it out of the deployed system because no component consumes the messages; in production, an SNS topic fanning out to SQS queues would serve several consumers. 
 
-- **Recovery:** I considered Backup & Restore, Pilot Light, Warm Standby and Active-Active. Because NO₂ backfills about 50 hours while NDW traffic cannot be recovered, the recovery point for traffic was the deciding factor, so I set a 99.5 % SLO (216 minutes per month) and chose Warm Standby as the target, with an RPO of about one hour at roughly €23 per month; Active-Active would add about €25–30 per month for availability the use case does not need. I gave up immediate protection: the standby has not been built, so the deployed system is effectively Backup & Restore.
+- **Recovery:** I considered Backup & Restore, Pilot Light, Warm Standby and Active-Active. Because NO₂ backfills about 50 hours while NDW traffic cannot be recovered, the recovery point for traffic was the deciding factor, so I set a 99.5 % SLO (216 minutes per month) and chose Warm Standby as the target, with an RPO of about one hour at roughly €23 per month; Active-Active would add about €25–30 per month for availability the use case does not need.
 
 ---
 
@@ -277,17 +281,4 @@ A working pipeline is not the same as a validated result. The traffic-only model
 - RIVM. *Luchtmeetnet open API*. https://api-docs.luchtmeetnet.nl/
 - NDW. *Open data: snelheden en intensiteiten*. https://docs.ndw.nu/producten/snelhedenenintensiteiten/
 - Open-Meteo. *Historical Forecast API* (hourly weather for Breda). https://open-meteo.com/en/docs/historical-forecast-api
-- World Health Organization (2021). *WHO global air quality guidelines*. https://www.who.int/publications/i/item/9789240034228
-
-<!-- Mermaid diagrams on GitHub Pages -->
-<script type="module">
-  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-  document.querySelectorAll("pre > code.language-mermaid").forEach((code) => {
-    const div = document.createElement("div");
-    div.className = "mermaid";
-    div.textContent = code.textContent;
-    code.parentElement.replaceWith(div);
-  });
-  mermaid.initialize({ startOnLoad: false, theme: "neutral" });
-  await mermaid.run();
-</script>
+- World Health Organization (2021). *WHO global air quality guidelines*. https://www.who.int/publications/i/item/9789240034228  
