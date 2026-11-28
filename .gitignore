@@ -1,0 +1,22 @@
+# Secrets — never commit
+.env
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Local data (the real data lives in RDS and S3)
+data/*
+!data/.gitkeep
+!data/training_data.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,10 @@
+.env
+.venv/
+.git/
+docs/
+data/
+tests/
+reports/
+scripts/
+__pycache__/
+*.pyc
