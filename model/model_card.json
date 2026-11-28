@@ -1,0 +1,67 @@
+{
+  "chosen_candidate": "traffic_only",
+  "description": "Linear: NO2 ~ traffic",
+  "inputs": [
+    "total_intensity_veh_per_hr",
+    "hour_of_day"
+  ],
+  "target": "no2_ug_m3",
+  "trained_at": "2026-11-28T09:19:48Z",
+  "training_rows": 71,
+  "training_period_utc": [
+    "2026-11-25T01:00:00Z",
+    "2026-11-28T07:00:00Z"
+  ],
+  "coefficients": {
+    "intercept": 20.30158398664568,
+    "total_intensity_veh_per_hr": 0.0012097450567175715
+  },
+  "metrics": {
+    "in_sample": {
+      "r2": 0.057223798542492155,
+      "mae": 7.380555004305905
+    },
+    "held_out": {
+      "method": "time-ordered split: first 53 hours train, last 18 hours test",
+      "mae": 13.119858372311569,
+      "r2": -1.5473315957486857,
+      "baseline_mae": 12.103941299790357
+    },
+    "beats_baseline": false
+  },
+  "all_candidates": {
+    "traffic_only": {
+      "held_out_mae": 13.119858372311569,
+      "held_out_r2": -1.5473315957486857
+    },
+    "course": {
+      "held_out_mae": 13.149840438456497,
+      "held_out_r2": -1.568694100458389
+    },
+    "traffic_rush_hour": {
+      "held_out_mae": 12.700627545936548,
+      "held_out_r2": -1.457931882232479
+    },
+    "ridge": {
+      "held_out_mae": 12.629812731957443,
+      "held_out_r2": -1.5040745292230655
+    }
+  },
+  "serving": {
+    "predictions_clipped_at": 0
+  },
+  "versions": {
+    "python": "3.12.7",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.3",
+    "pandas": "3.0.6",
+    "joblib": "1.6.0"
+  },
+  "limitations": [
+    "only 71 training rows; not production-grade",
+    "candidate ranking is itself noisy at this size; re-run with more data",
+    "one 1-minute traffic snapshot per hour",
+    "traffic and time of day are correlated; effects can't be separated yet",
+    "no weather features (wind, temperature), which strongly drive NO2"
+  ]
+}
