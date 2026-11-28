@@ -9,8 +9,6 @@ AirBreda is a cloud data platform on AWS that collects live air-quality and traf
 | **Findings (investigation)** | <http://63.35.123.34:8000/findings> |
 | **Architecture Design Document** | [docs/Architecture_Design_doc.md](docs/Architecture_Design_doc.md) |  
 
-*Built for the elective System Design & Cloud Platforms (Breda University of Applied Sciences, retake November 2026). The dashboard uses plain HTTP, so browsers may show "Not secure".*
-
 ---
 
 ## In short
