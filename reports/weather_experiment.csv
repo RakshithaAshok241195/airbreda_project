@@ -1,0 +1,5 @@
+name,label,test_mae,test_r2,in_sample_r2,baseline_mae,method,beats_baseline
+traffic_only,Traffic only (deployed),13.12,-1.55,0.06,12.1,"time-ordered split: first 53 hours train, last 18 hours test",False
+wind_only,Wind only,10.3,-0.7,0.44,12.1,"time-ordered split: first 53 hours train, last 18 hours test",True
+traffic_wind,Traffic + wind,9.57,-0.59,0.53,12.1,"time-ordered split: first 53 hours train, last 18 hours test",True
+traffic_wind_mixing,Traffic + wind + air ceiling,9.34,-0.46,0.59,12.1,"time-ordered split: first 53 hours train, last 18 hours test",True

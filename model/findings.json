@@ -1,0 +1,134 @@
+{
+  "generated_at": "2026-11-28T11:34:13Z",
+  "period_utc": [
+    "2026-11-25T01:00:00Z",
+    "2026-11-28T07:00:00Z"
+  ],
+  "hours": 71,
+  "weather_source": "Open-Meteo historical forecast API, grid point at Breda (model data, not a station measurement)",
+  "days": [
+    {
+      "day": "2026-11-25",
+      "hours": 15,
+      "no2_mean": 15.5,
+      "no2_max": 22.4,
+      "traffic_mean": 3244.0,
+      "wind_mean_kmh": 19.0,
+      "mixing_layer_mean_m": 454.0,
+      "temp_min_c": -0.7
+    },
+    {
+      "day": "2026-11-26",
+      "hours": 24,
+      "no2_mean": 20.2,
+      "no2_max": 31.7,
+      "traffic_mean": 2815.0,
+      "wind_mean_kmh": 13.3,
+      "mixing_layer_mean_m": 403.1,
+      "temp_min_c": -1.5
+    },
+    {
+      "day": "2026-11-27",
+      "hours": 24,
+      "no2_mean": 32.1,
+      "no2_max": 50.7,
+      "traffic_mean": 2797.5,
+      "wind_mean_kmh": 8.8,
+      "mixing_layer_mean_m": 264.6,
+      "temp_min_c": -4.3
+    },
+    {
+      "day": "2026-11-28",
+      "hours": 8,
+      "no2_mean": 22.6,
+      "no2_max": 26.0,
+      "traffic_mean": 547.5,
+      "wind_mean_kmh": 9.1,
+      "mixing_layer_mean_m": 175.0,
+      "temp_min_c": -3.7
+    }
+  ],
+  "correlations": {
+    "Traffic": 0.24,
+    "Wind speed": -0.66,
+    "Air ceiling": -0.38,
+    "Temperature": -0.24
+  },
+  "models": [
+    {
+      "name": "traffic_only",
+      "label": "Traffic only (deployed)",
+      "inputs": [
+        "total_intensity_veh_per_hr"
+      ],
+      "test_mae": 13.12,
+      "test_r2": -1.55,
+      "in_sample_r2": 0.06,
+      "baseline_mae": 12.1,
+      "method": "time-ordered split: first 53 hours train, last 18 hours test",
+      "beats_baseline": false
+    },
+    {
+      "name": "wind_only",
+      "label": "Wind only",
+      "inputs": [
+        "wind_speed_10m"
+      ],
+      "test_mae": 10.3,
+      "test_r2": -0.7,
+      "in_sample_r2": 0.44,
+      "baseline_mae": 12.1,
+      "method": "time-ordered split: first 53 hours train, last 18 hours test",
+      "beats_baseline": true
+    },
+    {
+      "name": "traffic_wind",
+      "label": "Traffic + wind",
+      "inputs": [
+        "total_intensity_veh_per_hr",
+        "wind_speed_10m"
+      ],
+      "test_mae": 9.57,
+      "test_r2": -0.59,
+      "in_sample_r2": 0.53,
+      "baseline_mae": 12.1,
+      "method": "time-ordered split: first 53 hours train, last 18 hours test",
+      "beats_baseline": true
+    },
+    {
+      "name": "traffic_wind_mixing",
+      "label": "Traffic + wind + air ceiling",
+      "inputs": [
+        "total_intensity_veh_per_hr",
+        "wind_speed_10m",
+        "boundary_layer_height"
+      ],
+      "test_mae": 9.34,
+      "test_r2": -0.46,
+      "in_sample_r2": 0.59,
+      "baseline_mae": 12.1,
+      "method": "time-ordered split: first 53 hours train, last 18 hours test",
+      "beats_baseline": true
+    }
+  ],
+  "effects_with_wind": {
+    "traffic_per_1000_veh": 1.5,
+    "wind_per_kmh": -1.37
+  },
+  "worst_test_hour": {
+    "timestamp": "2026-11-27T16:00:00Z",
+    "measured": 50.7,
+    "traffic": 3720,
+    "wind_kmh": 9.0,
+    "predicted": {
+      "traffic_only": 21.4,
+      "traffic_wind": 26.3
+    }
+  },
+  "limitations": [
+    "Only about three days of data: essentially one weather situation.",
+    "Correlation is not proof of cause, and neighbouring hours are not independent.",
+    "Weather is model data for Breda, not measured at the NO2 station.",
+    "Not deployed: the course defines predict(traffic, hour), and a live weather feed would add a failure point."
+  ]
+}
