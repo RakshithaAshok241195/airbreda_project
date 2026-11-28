@@ -76,6 +76,7 @@ HEALTH_WINDOW_HOURS = 24                      # bad_data_count covers the last 2
 CACHE_SECONDS = int(os.environ.get("DASHBOARD_CACHE_SECONDS", "60"))
 STALE_AFTER = {"luchtmeetnet": timedelta(hours=3), "ndw": timedelta(hours=2)}
 MODEL_CARD = model_api.MODEL_DIR / "model_card.json"   # next to model.pkl (see predict.py)
+FINDINGS = model_api.MODEL_DIR / "findings.json"       # saved results of src/weather_experiment.py (offline)
 
 setup_logging()
 # Keep stdout pure JSON (Day 5: structured logging). boto3 would otherwise print
@@ -427,6 +428,21 @@ def model():
             "runtime": runtime()}
 
 
+@app.get("/findings.json")
+def findings_data():
+    """The saved results of the OFFLINE weather experiment. Nothing is computed or fetched live,
+    so this page adds no new failure point to the deployed system."""
+    try:
+        return json.loads(FINDINGS.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="findings.json not found - run src/weather_experiment.py")
+
+
+@app.get("/findings", response_class=HTMLResponse)
+def findings_page():
+    return HTMLResponse(FINDINGS_PAGE)
+
+
 @app.get("/", response_class=HTMLResponse)
 def page():
     return HTMLResponse(PAGE)
@@ -563,6 +579,22 @@ PAGE = """<!doctype html>
 
   /* accuracy */
   .rowb{display:grid;grid-template-columns:110px 1fr 46px;align-items:center;gap:10px;margin:9px 0}
+  .boxes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+  table.boxed{border:1px solid var(--line);border-radius:10px;border-collapse:separate;border-spacing:0;overflow:hidden;margin-top:12px}
+  table.boxed th,table.boxed td{border-bottom:1px solid var(--line);padding:9px 12px;font-size:13px}
+  table.boxed th+th,table.boxed td+td{border-left:1px solid var(--line)}
+  table.boxed tr:last-child td{border-bottom:0}
+  table.boxed th{background:var(--card2);color:var(--ink);font-size:12.5px;text-transform:none;letter-spacing:0;text-align:center}
+  table.boxed td.v{font-weight:800;font-variant-numeric:tabular-nums} table.boxed td.v.good{color:var(--good)} table.boxed td.v.bad{color:var(--high)}
+  .box{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .box .l{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+  .box .v{font-size:22px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+  .box .v.good{color:var(--good)} .box .v.bad{color:var(--high)}
+  .tabs{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+  .tab{border:1px solid var(--line);background:var(--card2);color:var(--ink);font-weight:700;font-size:12.5px;padding:6px 16px;border-radius:8px;cursor:pointer}
+  .tab:hover{border-color:var(--brand)} .tab.on{background:var(--brand);color:#111418;border-color:var(--brand)}
+  .panel{margin-top:8px} .kv td:first-child{color:var(--muted);width:38%}
+  @media (max-width:600px){.boxes{grid-template-columns:1fr 1fr}}
   .track2{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
   .fill{height:100%;border-radius:999px;transition:width .5s}
   .verdict{margin-top:10px;padding:9px 12px;border-radius:9px;font-size:13px;font-weight:600}
@@ -628,7 +660,7 @@ PAGE = """<!doctype html>
 <div class="topbar"><div class="wrap">
   <a class="logo" href="#now"><span class="mark"><svg class="i"><use href="#i-wind"/></svg></span>
     <span><b>AirBreda</b><small>Traffic &amp; air quality at the A27</small></span></a>
-  <nav><a href="#now">Now</a><a href="#trends">Trends</a><a href="#pipeline">Data</a><a href="#architecture">Architecture</a><a href="#accuracy">Accuracy</a><a href="#engineers">Engineers</a></nav>
+  <nav><a href="#now">Now</a><a href="#trends">Trends</a><a href="#pipeline">Data</a><a href="#architecture">Architecture</a><a href="#accuracy">Accuracy</a><a href="#engineers">Overview</a><a href="/findings" style="color:var(--brand)">Findings →</a></nav>
   <div class="live"><span class="dot" id="dot"></span><span id="liveText">Connecting…</span></div>
   <button class="iconbtn" id="themeBtn" type="button" aria-label="Switch light or dark theme" title="Switch theme"><svg class="i"><use href="#i-moon"/></svg></button>
 </div></div>
@@ -787,22 +819,38 @@ PAGE = """<!doctype html>
   <!-- ACCURACY + ENGINEERS -->
   <section class="grid">
     <div class="card s6" id="accuracy">
-      <div class="h"><svg class="i"><use href="#i-target"/></svg>How good is the estimate?
-        <i class="tip" data-tip="Average error in µg/m³ on hours the model did not see during training. A 'simple guess' always predicts the usual level; a useful model must do better than that.">i</i></div>
-      <p class="lead">Average error on unseen hours. Shorter bar = better.</p>
-      <div id="scoreBody" class="sub">Loading…</div>
+      <div class="h"><svg class="i"><use href="#i-target"/></svg>Estimate
+        <i class="tip" data-tip="Average error in µg/m³ on hours the model did not see during training. The baseline always predicts the average; a useful model must do better.">i</i></div>
+      <table class="boxed"><thead><tr><th>Estimate</th><th>Average error (µg/m³)</th></tr></thead><tbody id="scoreBody"></tbody></table>
+      <p class="sub" id="scoreLine" style="margin:10px 0 0">Loading…</p>
     </div>
-    <details class="card s6" id="engineers">
-      <summary><svg class="i" style="color:var(--accent2)"><use href="#i-code"/></svg>For engineers: pipeline, API and model<svg class="i chev"><use href="#i-chev"/></svg></summary>
-      <table><thead><tr><th>Source</th><th>Latest data</th><th>Bad values (24 h)</th></tr></thead>
-        <tbody id="health"><tr><td colspan="3">Loading…</td></tr></tbody></table>
-      <table><thead><tr><th>Road</th><th>Site</th><th>Veh/h</th><th>Estimate</th><th>Risk</th></tr></thead>
-        <tbody id="siteRows"></tbody></table>
-      <p class="sub" id="modelTech">Loading…</p>
-      <p class="sub">API (JSON): <a href="/site/hrl">/site/hrl</a> · <a href="/site/hrr">/site/hrr</a> · <a href="/site/vwd">/site/vwd</a> ·
-        <a href="/site/vwa">/site/vwa</a> · <a href="/health">/health</a> · <a href="/history">/history</a> · <a href="/model">/model</a>
-        · served from <code id="env">…</code></p>
-    </details>
+    <div class="card s6" id="engineers">
+      <div class="h"><svg class="i"><use href="#i-code"/></svg>System overview</div>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" data-panel="pPipeline" aria-expanded="false">Pipeline</button>
+        <button type="button" class="tab" data-panel="pApi" aria-expanded="false">API</button>
+        <button type="button" class="tab" data-panel="pModel" aria-expanded="false">Model</button>
+      </div>
+      <div class="panel" id="pPipeline" hidden>
+        <table><thead><tr><th>Source</th><th>Latest data</th><th>Bad values (24 h)</th></tr></thead>
+          <tbody id="health"><tr><td colspan="3">Loading…</td></tr></tbody></table>
+        <p class="sub">Bad values: NO₂ empty or stuck (kept, flagged) · traffic lanes reporting −1 (left out). Served from <code id="env">…</code>.</p>
+      </div>
+      <div class="panel" id="pApi" hidden>
+        <table><thead><tr><th>Endpoint</th><th>Returns</th></tr></thead><tbody>
+          <tr><td><a href="/site/hrl">/site/hrl</a> · <a href="/site/hrr">hrr</a> · <a href="/site/vwd">vwd</a> · <a href="/site/vwa">vwa</a></td><td>NO₂, traffic, risk, timestamp per road</td></tr>
+          <tr><td><a href="/health">/health</a></td><td>freshness and bad values per source</td></tr>
+          <tr><td><a href="/history">/history</a></td><td>hourly data (24 h, 48 h, 7 days)</td></tr>
+          <tr><td><a href="/model">/model</a></td><td>the model card</td></tr>
+          <tr><td><a href="/findings.json">/findings.json</a></td><td>weather experiment results</td></tr>
+        </tbody></table>
+        <table><thead><tr><th>Road</th><th>Site</th><th>Veh/h</th><th>Estimate</th><th>Risk</th></tr></thead>
+          <tbody id="siteRows"></tbody></table>
+      </div>
+      <div class="panel" id="pModel" hidden>
+        <table class="kv"><tbody id="modelTech"><tr><td colspan="2">Loading…</td></tr></tbody></table>
+      </div>
+    </div>
   </section>
 
   <footer id="footer">Sources: RIVM Luchtmeetnet (station NL10240, Breda-Tilburgseweg) · NDW open traffic data</footer>
@@ -959,19 +1007,25 @@ document.querySelectorAll(".arch .node").forEach(n => {
 
 // ---------- feature: accuracy scorecard
 function drawScore(model, hist) {
-  if (!model || !model.metrics) { $("scoreBody").textContent = "Model details unavailable."; return; }
+  if (!model || !model.metrics) { $("scoreLine").textContent = "Model details unavailable."; return; }
   const ho = model.metrics.held_out, beats = model.metrics.beats_baseline, live = hist ? hist.live_error : null;
-  const max = Math.max(ho.mae || 0, ho.baseline_mae || 0, (live && live.mae_ug_m3) || 0, 1);
-  const row = (name, v, col) => `<div class="rowb"><span>${name}</span><div class="track2"><div class="fill" style="width:${Math.round(100 * (v || 0) / max)}%;background:${col}"></div></div><b>${num(v)}</b></div>`;
+  const row = (label, value, cls = "") => `<tr><td>${label}</td><td class="v ${cls}">${value}</td></tr>`;
   $("scoreBody").innerHTML =
-      row("Our model", ho.mae, "var(--accent2)")
-    + row("Simple guess", ho.baseline_mae, "var(--none)")
-    + (live && live.hours_compared ? row("Last 24 hours", live.mae_ug_m3, "var(--c-est)") : "")
-    + `<div class="sub">Error in µg/m³ · learned from <b>${model.training_rows} hours</b> of our own measurements</div>`
-    + `<div class="verdict ${beats ? "good" : "mod"}">${beats
-        ? "Better than a simple guess: traffic explains part of the pollution."
-        : "Not better than a simple guess yet: treat it as a rough indication. It improves as more hours are collected; weather is not included yet."}</div>`;
+      row("<b>Our model</b> (traffic)", num(ho.mae), beats ? "good" : "bad")
+    + row("<b>Baseline</b> (always the average)", num(ho.baseline_mae))
+    + row("<b>Last 24 hours</b> (live)", live && live.hours_compared ? num(live.mae_ug_m3) : "–")
+    + row("<b>Learned from</b>", `${model.training_rows} hours of own data`);
+  $("scoreLine").innerHTML = (beats ? "Beats the baseline." : "Not better than the baseline yet: weather is the missing piece.")
+    + ` Error in µg/m³ on unseen hours. <a href="/findings">See the findings →</a>`;
 }
+
+// System overview: one button opens its panel, another switches, the same one closes it.
+document.querySelectorAll("#engineers .tab").forEach(btn => btn.addEventListener("click", () => {
+  const open = !btn.classList.contains("on");
+  document.querySelectorAll("#engineers .tab").forEach(b => { b.classList.remove("on"); b.setAttribute("aria-expanded", "false"); });
+  document.querySelectorAll("#engineers .panel").forEach(p => { p.hidden = true; });
+  if (open) { btn.classList.add("on"); btn.setAttribute("aria-expanded", "true"); $(btn.dataset.panel).hidden = false; }
+}));
 
 function paintRisk(r) {
   const R = riskLevel(r);
@@ -1053,9 +1107,14 @@ async function refresh() {
   if (model) {
     if (model.runtime) $("env").textContent = model.runtime.label;
     const ho = model.metrics ? model.metrics.held_out : null;
-    $("modelTech").innerHTML = `Model <code>${model.chosen_candidate}</code> (${model.description}), trained ${local(model.trained_at)} on ${model.training_rows} hours.`
-      + (ho ? ` Held-out MAE ${num(ho.mae)} vs baseline ${num(ho.baseline_mae)} µg/m³ · R² ${num(ho.r2, 2)} (${ho.method}).` : "")
-      + ` Risk = sigmoid around ${t} µg/m³ (WHO 2021 24-hour guideline, applied hourly as an indicator).`;
+    const coef = Object.entries(model.coefficients || {}).map(([k, v]) => `${k} = ${Number(v).toPrecision(3)}`).join("<br>");
+    const kv = [["Model", `<code>${model.chosen_candidate}</code> · ${model.description}`],
+                ["Trained", `${local(model.trained_at)} · ${model.training_rows} hours of own data`],
+                ["Test", ho ? ho.method : "–"],
+                ["Error vs baseline", ho ? `${num(ho.mae)} vs ${num(ho.baseline_mae)} µg/m³ · R² ${num(ho.r2, 2)}` : "–"],
+                ["Coefficients", coef || "–"],
+                ["Risk", `sigmoid around ${t} µg/m³ (WHO 24-hour guideline, used hourly as an indicator)`]];
+    $("modelTech").innerHTML = kv.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
   }
 
   drawQuality(health);
@@ -1079,6 +1138,230 @@ document.querySelectorAll("#rangeSeg button").forEach(b => b.addEventListener("c
 }));
 refresh().catch(e => { $("dot").className = "dot down"; $("liveText").textContent = `Error: ${e}`; });
 setInterval(() => refresh().catch(() => {}), 60000);
+</script>
+</body></html>
+"""
+
+
+# The /findings page: the story of the offline weather investigation (reads /findings.json only).
+FINDINGS_PAGE = """<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirBreda · Findings: traffic, weather and NO₂</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+  (function(){ try { var t = localStorage.getItem("airbreda-theme") ||
+    (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", t); } catch (e) {} })();
+</script>
+<style>
+  :root{--bg:#f3f3ef;--card:#ffffff;--card2:#f6f6f2;--ink:#111418;--muted:#5a5f66;--line:#e2e2dc;--grid:#ededE8;
+        --accent2:#b88700;--brand:#FFC20E;--topbg:#111418;--topink:#f2f2ee;--topmuted:#a7aab0;--shadow:0 1px 2px rgba(17,20,24,.06);
+        --good:#1f9254;--goodbg:#e5f4eb;--mod:#b97a00;--modbg:#fdf2d6;--high:#c73636;--highbg:#fbe4e4;--none:#8592a0;
+        --c-no2:#111418;--c-traffic:rgba(110,114,120,.45);--c-wind:#0f9d8f;--c-mix:#b88700}
+  [data-theme="dark"]{--bg:#0b0c0e;--card:#15171a;--card2:#1c1f23;--ink:#f2f2ee;--muted:#a3a6ab;--line:#2a2d32;--grid:#202328;
+        --accent2:#FFC20E;--topbg:#0b0c0e;--topmuted:#a3a6ab;--shadow:0 1px 2px rgba(0,0,0,.4);
+        --good:#4cc283;--goodbg:rgba(76,194,131,.13);--mod:#e9b04a;--modbg:rgba(233,176,74,.13);--high:#ff7b7b;--highbg:rgba(255,123,123,.13);--none:#8e9eae;
+        --c-no2:#f2f2ee;--c-traffic:rgba(163,166,171,.40);--c-wind:#2dd4bf;--c-mix:#FFC20E}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif;font-size:14px;background:var(--bg);color:var(--ink);line-height:1.5}
+  a{color:var(--accent2)}
+  .wrap{max-width:1000px;margin:0 auto;padding:0 20px}
+  svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+  .topbar{position:sticky;top:0;z-index:20;background:var(--topbg);border-bottom:2px solid var(--brand)}
+  .topbar .wrap{display:flex;align-items:center;gap:16px;height:54px}
+  .logo{display:flex;align-items:center;gap:9px;color:var(--topink);text-decoration:none}
+  .mark{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--brand);color:#111418}
+  .logo b{font-size:16px} .logo small{display:block;font-size:11px;color:var(--topmuted);margin-top:-2px}
+  .back{margin-left:auto;color:var(--topmuted);text-decoration:none;font-size:13px;font-weight:600}
+  .back:hover{color:var(--brand)}
+  .iconbtn{border:1px solid rgba(255,255,255,.25);background:transparent;color:var(--brand);border-radius:8px;width:34px;height:32px;display:grid;place-items:center;cursor:pointer}
+  header.intro{padding:28px 0 6px}
+  header.intro .eyebrow{font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--accent2)}
+  header.intro h1{font-size:26px;margin:6px 0 8px;line-height:1.25}
+  header.intro p{color:var(--muted);margin:0;max-width:760px}
+  .step{display:grid;grid-template-columns:44px 1fr;gap:16px;margin-top:22px}
+  .num{width:36px;height:36px;border-radius:50%;background:var(--brand);color:#111418;font-weight:800;display:grid;place-items:center;position:relative}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;box-shadow:var(--shadow)}
+  .card h2{font-size:17px;margin:0 0 4px} .lead{color:var(--muted);margin:0 0 12px}
+  .big{font-size:22px;font-weight:800}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:10px}
+  .kpi{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .kpi .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+  .kpi .v{font-size:22px;font-weight:800;margin-top:4px}
+  .chart{position:relative;height:260px;margin-top:6px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .callout{margin-top:12px;padding:10px 13px;border-radius:9px;font-weight:600;font-size:13.5px}
+  .callout.mod{background:var(--modbg);color:var(--mod)} .callout.good{background:var(--goodbg);color:var(--good)} .callout.plain{background:var(--card2);color:var(--ink);font-weight:500}
+  .rowb{display:grid;grid-template-columns:210px 1fr 56px;align-items:center;gap:10px;margin:9px 0}
+  .track{height:14px;background:var(--line);border-radius:999px;overflow:hidden;position:relative}
+  .fill{height:100%;border-radius:999px}
+  .baseline{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+  .corr{display:grid;grid-template-columns:150px 1fr 50px;align-items:center;gap:10px;margin:8px 0}
+  .ctrack{height:12px;background:var(--line);border-radius:999px;position:relative}
+  .ctrack .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+  .ctrack .bar{position:absolute;top:0;bottom:0;border-radius:999px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .chip{font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:999px;background:var(--card2);border:1px solid var(--line)}
+  .tag{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .tag.good{background:var(--goodbg);color:var(--good)} .tag.bad{background:var(--highbg);color:var(--high)} .tag.ref{background:var(--card2);color:var(--muted)}
+  tr.best td{font-weight:800} td.n{font-variant-numeric:tabular-nums}
+  ol.next{list-style:none;margin:6px 0 0;padding:0}
+  ol.next li{display:grid;grid-template-columns:30px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  ol.next li:last-child{border-bottom:0}
+  ol.next .n{width:26px;height:26px;border-radius:7px;background:var(--brand);color:#111418;font-weight:800;display:grid;place-items:center;font-size:13px}
+  ol.next b{font-size:14.5px} ol.next p{margin:2px 0 0;color:var(--muted);font-size:13px}
+  ul.clean{margin:8px 0 0;padding-left:18px} ul.clean li{margin:4px 0}
+  .sub{font-size:12.5px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{padding:7px 9px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  code{background:var(--card2);border:1px solid var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
+  footer{margin:30px 0;text-align:center;font-size:12px;color:var(--muted)}
+  @media (max-width:760px){.two{grid-template-columns:1fr}.rowb{grid-template-columns:130px 1fr 48px}.step{grid-template-columns:1fr}.num{display:none}}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h6"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+</svg>
+<div class="topbar"><div class="wrap">
+  <a class="logo" href="/"><span class="mark"><svg class="i"><use href="#i-wind"/></svg></span>
+    <span><b>AirBreda</b><small>Findings</small></span></a>
+  <a class="back" href="/">← Live dashboard</a>
+  <button class="iconbtn" id="themeBtn" type="button" aria-label="Switch theme"><svg class="i"><use href="#i-moon"/></svg></button>
+</div></div>
+
+<main class="wrap">
+  <header class="intro">
+    <div class="eyebrow">Investigation · offline analysis</div>
+    <h1>Traffic adds a little NO₂. Weather decides whether it becomes a problem.</h1>
+    <p id="introText">How a model that "failed" led to the most useful finding of the project.</p>
+  </header>
+
+  <div class="step"><div class="num">1</div><div class="card">
+    <h2>The question</h2>
+    <p class="lead" style="margin:0">Does traffic at the A27 interchange near Breda cause nearby NO₂ exceedances? We collected NO₂ (RIVM, station NL10240)
+      and traffic (NDW, four road sensors) every hour, automatically, on a cloud server.</p>
+    <div class="kpis" id="k1"></div>
+  </div></div>
+
+  <div class="step"><div class="num">2</div><div class="card">
+    <h2>First answer: a traffic-only model</h2>
+    <p class="lead">Trained on earlier hours, tested on later hours it never saw, compared with a baseline that always predicts the average.</p>
+    <div class="kpis" id="k2"></div>
+    <div class="callout mod" id="c2"></div>
+  </div></div>
+
+  <div class="step"><div class="num">3</div><div class="card">
+    <h2>The clue: same traffic, double the pollution</h2>
+    <p class="lead">Daily averages. If traffic drove NO₂, the two would move together.</p>
+    <div class="chart"><canvas id="dayChart" aria-label="NO2 and traffic per day"></canvas></div>
+    <div class="callout plain" id="c3"></div>
+  </div></div>
+
+  <div class="step"><div class="num">4</div><div class="card">
+    <h2>Checking the weather</h2>
+    <p class="lead">Wind blows exhaust away. The <b>air ceiling</b> is how high the air near the ground can rise and mix: a low ceiling traps exhaust like a lid.</p>
+    <div class="chart"><canvas id="wxChart" aria-label="Wind and air ceiling per day"></canvas></div>
+    <div class="chips" id="corr"></div>
+    <div class="callout plain" id="c4"></div>
+  </div></div>
+
+  <div class="step"><div class="num">5</div><div class="card">
+    <h2>The experiment: add the weather</h2>
+    <p class="lead">Same hours, same test, same linear model. Only the inputs change. Error = average miss on the 18 unseen hours (µg/m³, lower is better).</p>
+    <table><thead><tr><th>Model</th><th>Inputs</th><th>Error</th><th>Explains</th><th>Result</th></tr></thead><tbody id="models"></tbody></table>
+    <div class="callout good" id="c5"></div>
+    <div class="sub" id="worst" style="margin-top:10px"></div>
+  </div></div>
+
+  <div class="step"><div class="num">6</div><div class="card">
+    <h2>Next steps for this project</h2>
+    <ol class="next">
+      <li><span class="n">1</span><div><b>Add weather to the live model</b><p>A third hourly job stores wind and the air ceiling in the database; the model reads them from there, with no live API call per request.</p></div></li>
+      <li><span class="n">2</span><div><b>Collect weeks to months of data and retrain on a schedule</b><p>Cover other seasons, weekends and storms, and retrain regularly with the same time-ordered test.</p></div></li>
+      <li><span class="n">3</span><div><b>Measure traffic over the whole hour</b><p>Sample every 10&ndash;15 minutes and stream the NDW file instead of loading it into memory at once.</p></div></li>
+      <li><span class="n">4</span><div><b>Monitoring and alerts</b><p>An alarm when /health reports stale data, and the service-level objective tracked automatically.</p></div></li>
+      <li><span class="n">5</span><div><b>Infrastructure as Code and CI/CD</b><p>Terraform for the cloud setup and automatic test-and-deploy, plus S3 versioning, HTTPS and a private database.</p></div></li>
+    </ol>
+  </div></div>
+
+  <footer id="footer">Results from <code>src/weather_experiment.py</code> · data: RIVM Luchtmeetnet, NDW, Open-Meteo</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const num = (v, d=1) => (v === null || v === undefined) ? "–" : Number(v).toFixed(d);
+const int = v => Math.round(v).toLocaleString("en-GB");
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const dayLabel = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", {weekday:"short", day:"numeric", month:"short"});
+let F = null, charts = [];
+
+function themeIcon() { const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  $("themeBtn").innerHTML = `<svg class="i"><use href="#i-${dark ? "sun" : "moon"}"/></svg>`; }
+$("themeBtn").addEventListener("click", () => {
+  const t = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t); try { localStorage.setItem("airbreda-theme", t); } catch (e) {}
+  themeIcon(); if (F) draw(F); });
+themeIcon();
+
+function axis(title) { return {beginAtZero: true, grid: {color: css("--grid")}, ticks: {color: css("--muted")},
+  title: {display: true, text: title, color: css("--muted")}}; }
+
+function draw(f) {
+  charts.forEach(c => c.destroy()); charts = [];
+  const days = f.days, label = d => dayLabel(d.day) + (d.hours < 20 ? ` (${d.hours} h)` : "");
+  const m = Object.fromEntries(f.models.map(x => [x.name, x])), tr = m.traffic_only, tw = m.traffic_wind;
+  const first = days[0], peak = days.reduce((a, b) => b.no2_mean > a.no2_mean ? b : a);
+
+  $("introText").textContent = `${f.hours} hours of our own data, ${dayLabel(f.period_utc[0].slice(0,10))} to ${dayLabel(f.period_utc[1].slice(0,10))}. How a model that "failed" led to the most useful finding of the project.`;
+  $("k1").innerHTML = `<div class="kpi"><div class="l">Hours analysed</div><div class="v">${f.hours}</div></div>
+    <div class="kpi"><div class="l">Days</div><div class="v">${days.length}</div></div>
+    <div class="kpi"><div class="l">Highest hourly NO₂</div><div class="v">${num(Math.max(...days.map(d => d.no2_max)))} <span class="sub">µg/m³</span></div></div>`;
+
+  $("k2").innerHTML = `<div class="kpi"><div class="l">Traffic-only model error</div><div class="v">${num(tr.test_mae)}</div></div>
+    <div class="kpi"><div class="l">Baseline error</div><div class="v">${num(tr.baseline_mae)}</div></div>
+    <div class="kpi"><div class="l">Explained by traffic</div><div class="v">${Math.round(tr.in_sample_r2 * 100)}%</div></div>`;
+  $("c2").textContent = `It did not beat the baseline (${num(tr.test_mae)} vs ${num(tr.baseline_mae)} µg/m³), and traffic explains only ${Math.round(tr.in_sample_r2 * 100)}% of NO₂ variation. Why?`;
+
+  charts.push(new Chart($("dayChart"), {data: {labels: days.map(label), datasets: [
+      {type: "bar", label: "NO₂ (µg/m³)", data: days.map(d => d.no2_mean), backgroundColor: css("--brand"), borderRadius: 6, yAxisID: "y", order: 2},
+      {type: "line", label: "Traffic (vehicles/hour)", data: days.map(d => d.traffic_mean), borderColor: css("--c-no2"),
+       backgroundColor: css("--c-no2"), borderWidth: 3, pointRadius: 5, yAxisID: "y2", order: 1}]},
+    options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {labels: {color: css("--muted")}}},
+      scales: {y: axis("NO₂ (µg/m³)"), y2: {...axis("vehicles / hour"), position: "right", grid: {drawOnChartArea: false}},
+               x: {grid: {display: false}, ticks: {color: css("--muted")}}}}}));
+  $("c3").innerHTML = `<b>${dayLabel(peak.day)}:</b> NO₂ <b>${num(peak.no2_mean)}</b> µg/m³ (peak ${num(peak.no2_max)}) vs ${num(first.no2_mean)} on ${dayLabel(first.day)}, with similar traffic. Something other than traffic changed.`;
+
+  charts.push(new Chart($("wxChart"), {data: {labels: days.map(label), datasets: [
+      {type: "bar", label: "Wind (km/h)", data: days.map(d => d.wind_mean_kmh), backgroundColor: css("--c-wind"), borderRadius: 6, yAxisID: "y", order: 2},
+      {type: "line", label: "Air ceiling (m)", data: days.map(d => d.mixing_layer_mean_m), borderColor: css("--c-mix"),
+       backgroundColor: css("--c-mix"), borderWidth: 3, pointRadius: 5, yAxisID: "y2", order: 1}]},
+    options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {labels: {color: css("--muted")}}},
+      scales: {y: axis("wind (km/h)"), y2: {...axis("air ceiling (m)"), position: "right", grid: {drawOnChartArea: false}},
+               x: {grid: {display: false}, ticks: {color: css("--muted")}}}}}));
+  $("corr").innerHTML = Object.entries(f.correlations).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) =>
+    `<span class="chip">NO₂ vs ${k.toLowerCase()}: ${v > 0 ? "+" : ""}${num(v, 2)}</span>`).join("");
+  const wind = f.correlations["Wind speed"], traffic = f.correlations["Traffic"];
+  $("c4").innerHTML = `Wind fell from <b>${num(first.wind_mean_kmh)}</b> to <b>${num(peak.wind_mean_kmh)} km/h</b> and the air ceiling from <b>${int(first.mixing_layer_mean_m)}</b> to <b>${int(peak.mixing_layer_mean_m)} m</b>. NO₂ follows wind (<b>${num(wind, 2)}</b>) far more than traffic (<b>${traffic > 0 ? "+" : ""}${num(traffic, 2)}</b>).`;
+
+  const INPUTS = {traffic_only: "traffic", wind_only: "wind", traffic_wind: "traffic, wind", traffic_wind_mixing: "traffic, wind, air ceiling"};
+  const best = f.models.reduce((a, b) => b.test_mae < a.test_mae ? b : a);
+  $("models").innerHTML = `<tr><td>Baseline</td><td class="sub">always the average</td><td class="n">${num(tr.baseline_mae)}</td><td class="n">–</td><td><span class="tag ref">reference</span></td></tr>`
+    + f.models.map(x => `<tr class="${x.name === best.name ? "best" : ""}"><td>${x.label}</td><td class="sub">${INPUTS[x.name] || x.inputs.join(", ")}</td>
+      <td class="n">${num(x.test_mae)}</td><td class="n">${Math.round(x.in_sample_r2 * 100)}%</td>
+      <td><span class="tag ${x.beats_baseline ? "good" : "bad"}">${x.beats_baseline ? "beats baseline" : "worse than baseline"}</span></td></tr>`).join("");
+  $("c5").textContent = `Adding wind: error ${num(tr.test_mae)} → ${num(tw.test_mae)} (${Math.round(100 * (1 - tw.test_mae / tr.test_mae))}% lower), beats the baseline, explains ${Math.round(tw.in_sample_r2 * 100)}% instead of ${Math.round(tr.in_sample_r2 * 100)}%.`;
+  const w = f.worst_test_hour;
+  $("worst").innerHTML = `Hardest hour (${new Date(w.timestamp).toLocaleString("en-GB", {timeZone:"Europe/Amsterdam", weekday:"short", hour:"2-digit", minute:"2-digit"})}): measured <b>${num(w.measured)}</b>; traffic only ${num(w.predicted.traffic_only)}, traffic + wind ${num(w.predicted.traffic_wind)}. More extreme than any training hour.`;
+
+  $("footer").innerHTML = `Results from <code>src/weather_experiment.py</code>, generated ${new Date(f.generated_at).toLocaleString("en-GB", {timeZone:"Europe/Amsterdam"})} · ${f.weather_source} · NO₂: RIVM Luchtmeetnet · traffic: NDW`;
+}
+
+fetch("/findings.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(f => { F = f; draw(f); })
+  .catch(() => { $("introText").textContent = "Findings are not available yet: run src/weather_experiment.py and rebuild the dashboard."; });
 </script>
 </body></html>
 """

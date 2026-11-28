@@ -203,3 +203,26 @@ def test_history_reports_the_24h_mean_against_the_guideline(monkeypatch):
     no2 = {newest - timedelta(hours=k): v for k, v in [(1, 20.0), (2, 30.0), (3, 34.0)]}
     out = dashboard.build_history(no2, {}, now=NOW, hours=24)
     assert out["no2_24h_mean"] == {"mean_ug_m3": 28.0, "hours_measured": 3, "above_guideline": True}
+
+
+# ---------------------------------------------------------------- /findings (offline weather experiment)
+
+def test_findings_page_is_served_and_reads_the_saved_results(client):
+    html = client.get("/findings").text
+    assert 'fetch("/findings.json")' in html and "Findings" in html
+
+
+def test_findings_json_is_404_until_the_experiment_has_run(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(dashboard, "FINDINGS", tmp_path / "missing.json")
+    assert client.get("/findings.json").status_code == 404
+
+
+def test_findings_json_returns_the_saved_file(client, monkeypatch, tmp_path):
+    f = tmp_path / "findings.json"
+    f.write_text('{"hours": 71, "correlations": {"Wind speed": -0.67}}', encoding="utf-8")
+    monkeypatch.setattr(dashboard, "FINDINGS", f)
+    assert client.get("/findings.json").json()["correlations"]["Wind speed"] == -0.67
+
+
+def test_main_page_links_to_findings(client):
+    assert 'href="/findings"' in client.get("/").text

@@ -16,7 +16,8 @@ RUN pip install --no-cache-dir -r requirements-dashboard.txt
 # The model is BAKED INTO the image: this container always serves exactly the
 # model it was built with - no separate model server to keep in sync (ADR-006).
 COPY src/airbreda_common.py src/features.py src/predict.py src/dashboard.py ./
-COPY model/model.pkl model/model_card.json model/
+# model.pkl, model_card.json and findings.json (results of the offline weather experiment)
+COPY model/ model/
 ENV MODEL_DIR=/app/model
 
 EXPOSE 8000
