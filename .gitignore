@@ -14,6 +14,7 @@ venv/
 data/*
 !data/.gitkeep
 !data/training_data.csv
+!data/weather_breda.csv
 
 # OS / editor
 .DS_Store
